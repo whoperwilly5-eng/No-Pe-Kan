@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>No Pe Kan</title>
+<style>
+body { font-family: Arial; background:#111; color:white; text-align:center; margin:0; padding:0; }
+button,input { padding:10px; margin:5px; font-size:16px; cursor:pointer; }
+.card {
+  border:2px solid white;
+  width:140px;
+  height:180px;
+  padding:5px;
+  margin:5px;
+  display:inline-block;
+  cursor:pointer;
+  transition: transform 0.2s;
+  background:#222;
+  border-radius:10px;
+}
+.selected { border:3px solid red; }
+.hidden { display:none; }
+.selected { border:2px dashed rgb(255, 0, 0); }
+.zoomed {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%,-50%) scale(2);
+  z-index: 1000;
+  background:#222;
+  padding:20px;
+  border-radius:10px;
+}
+.stack-container { margin: 20px 0; }
+.stack-container h3 { margin-bottom:5px; }
+.stack-cards { display:flex; justify-content:center; flex-wrap:wrap; }
+#topBar { display:flex; justify-content:flex-end; padding:10px; }
+#doneButton { padding:10px 20px; }
+#manje { display:flex; justify-content:center; flex-wrap:wrap; margin-top:10px; }
+#gameOverScreen { font-size:24px; margin-top:50px; }
+</style>
+</head>
+<body>
+
+<div id="startScreen">
+  <button onclick="startGame()">Start Game</button>
+</div>
+
+<div id="game" class="hidden">
+  <div id="topBar">
+    <button id="doneButton" onclick="doneTurn()">Done</button>
+  </div>
+  <h2 id="turnText"></h2>
+
+  <div class="stack-container">
+    <h3>Current Stack</h3>
+    <div id="stack" class="stack-cards"></div>
+  </div>
+
+  <h3>Deck</h3>
+  <div id="hand"></div>
+  <h3>Upgrade Cards (Optional)</h3>
+  <div id="upgrades"></div>
+
+  <h3>Your Manje</h3>
+  <div id="manje"></div>
+</div>
+
+<div id="nextScreen" class="hidden">
+  <button onclick="nextPlayerTurn()">Next</button>
+</div>
+
+<div id="result" class="hidden">
+  <h2 id="resultText"></h2>
+  <button onclick="nextRoundButton()">Next</button>
+</div>
+
+<div id="gameOverScreen" class="hidden"></div>
+
+<script>
+/********** Cards Definition **********/
+const normalCards = [
+  {name:"Volcano",el:"fire",H:50,S:130},
+  {name:"Mushroom Fire",el:"fire",H:100,S:20},
+  {name:"Marshmallow Fire",el:"fire",H:30,S:200},
+  {name:"Sad Fire",el:"fire",H:10,S:290},
+  {name:"Ball Fire",el:"fire",H:100,S:200},
+  {name:"Sun Water",el:"water",H:70,S:90},
+  {name:"Bubble Water",el:"water",H:30,S:150},
+  {name:"Boat Water",el:"water",H:50,S:80},
+  {name:"Eel Water",el:"water",H:90,S:100},
+  {name:"Ball Water",el:"water",H:100,S:200},
+  {name:"Squiggly Earthquake",el:"earth",H:70,S:110},
+  {name:"Drooling Mushroom",el:"earth",H:100,S:150},
+  {name:"Earth Hand",el:"earth",H:80,S:80},
+  {name:"Splitting Earth",el:"earth",H:10,S:180},
+  {name:"Ball Earth",el:"earth",H:100,S:200},
+  {name:"Heart Wind",el:"wind",H:100,S:10},
+  {name:"Snake Wind",el:"wind",H:70,S:110},
+  {name:"Upside Heart",el:"wind",H:60,S:170},
+  {name:"Crazy Mushroom Wind",el:"wind",H:80,S:30},
+  {name:"Ball Wind",el:"wind",H:100,S:200},
+  {name:"Lightning Bolt",el:"lightning",H:90,S:100},
+  {name:"Angry Cloud",el:"lightning",H:60,S:120},
+  {name:"Angry Triangle",el:"lightning",H:10,S:180},
+  {name:"Singing Star",el:"lightning",H:90,S:30},
+  {name:"Ball Lightning",el:"lightning",H:100,S:200},
+  {name:"One Eye",el:"none",H:175,S:175}
+];
+
+const upgrades = [
+  {name:"+50 H",type:"H",value:50},
+  {name:"+100 H",type:"H",value:100},
+  {name:"+150 H",type:"H",value:150},
+  {name:"+200 H",type:"H",value:200},
+  {name:"+250 H",type:"H",value:250},
+  {name:"×70 S",type:"S",value:70},
+  {name:"×100 S",type:"S",value:100},
+  {name:"×120 S",type:"S",value:120},
+  {name:"×150 S",type:"S",value:150},
+  {name:"×170 S",type:"S",value:170}
+];
+
+const elementWins={ fire:"wind", wind:"lightning", lightning:"earth", earth:"water", water:"fire" };
+
+/********** Game State **********/
+let players = [
+  {hand:[],upgrades:[],manje:[],choice:null,upgradeChoice:null},
+  {hand:[],upgrades:[],manje:[],choice:null,upgradeChoice:null}
+];
+
+let currentPlayer = 0;
+let roundStack = [];
+let roundNumber = 1;
+let lastClickTime=0, zoomedCard=null;
+
+/********** Game Start **********/
+function startGame(){
+  document.getElementById("startScreen").classList.add("hidden");
+  // Deal cards without duplicates
+  let allCards = [...normalCards].sort(()=>Math.random()-0.5);
+  players[0].hand = allCards.slice(0,13);
+  players[1].hand = allCards.slice(13,26);
+  let allUpgrades = [...upgrades].sort(()=>Math.random()-0.5);
+  players[0].upgrades = allUpgrades.slice(0,5);
+  players[1].upgrades = allUpgrades.slice(5,10);
+  showPlayerScreen();
+}
+
+/********** Display Player Screen **********/
+function showPlayerScreen(){
+  document.getElementById("game").classList.remove("hidden");
+  document.getElementById("nextScreen").classList.add("hidden");
+  drawHand();
+  drawUpgrades();
+  drawManje();
+  updateStackDisplay();
+  document.getElementById("turnText").innerText = "Player "+(currentPlayer+1)+" Turn";
+}
+
+/********** Draw Player Hand **********/
+function drawHand(){
+  let h = document.getElementById("hand");
+  h.innerHTML="";
+  players[currentPlayer].hand.forEach((c,i)=>{
+    let d = document.createElement("div");
+    d.className="card";
+    d.innerHTML=`<b>${c.name}</b><br>${c.el}<br>H:${c.H} S:${c.S}`;
+    d.onclick=(e)=>selectCard(i,d,false);
+    if(c===players[currentPlayer].choice)d.classList.add("selected");
+    h.appendChild(d);
+  });
+}
+
+/********** Draw Upgrades **********/
+function drawUpgrades(){
+  let u=document.getElementById("upgrades");
+  u.innerHTML="";
+  players[currentPlayer].upgrades.forEach((c,i)=>{
+    let d=document.createElement("div");
+    d.className="card upgrade";
+    d.innerHTML=`<b>${c.name}</b>`;
+    d.onclick=(e)=>selectCard(i,d,true);
+    if(c===players[currentPlayer].upgradeChoice)d.classList.add("selected");
+    u.appendChild(d);
+  });
+}
+
+/********** Draw Manje **********/
+function drawManje(){
+  let m=document.getElementById("manje");
+  m.innerHTML="";
+  players[currentPlayer].manje.forEach(c=>{
+    let d=document.createElement("div");
+    d.className="card";
+    d.innerHTML=`<b>${c.name}</b><br>${c.el}<br>H:${c.H} S:${c.S}`;
+    m.appendChild(d);
+  });
+}
+
+/********** Select Card/Upgrade **********/
+function selectCard(i,el,isUpgrade){
+  let now = Date.now();
+  if(zoomedCard===el){el.classList.remove("zoomed"); zoomedCard=null; return;}
+  if(now-lastClickTime<300){el.classList.add("zoomed"); zoomedCard=el; return;}
+  lastClickTime=now;
+  if(isUpgrade) players[currentPlayer].upgradeChoice = (players[currentPlayer].upgradeChoice===players[currentPlayer].upgrades[i]?null:players[currentPlayer].upgrades[i]);
+  else players[currentPlayer].choice = (players[currentPlayer].choice===players[currentPlayer].hand[i]?null:players[currentPlayer].hand[i]);
+  drawHand(); drawUpgrades();
+}
+
+/********** Done Turn **********/
+function doneTurn(){
+  if(!players[currentPlayer].choice) { alert("Select a normal card first"); return; }
+  document.getElementById("game").classList.add("hidden");
+  document.getElementById("nextScreen").classList.remove("hidden");
+}
+
+/********** Next Player **********/
+function nextPlayerTurn(){
+  if(currentPlayer===0){
+    currentPlayer=1;
+    document.getElementById("nextScreen").classList.add("hidden");
+    showPlayerScreen();
+  } else {
+    currentPlayer=0;
+    document.getElementById("nextScreen").classList.add("hidden");
+    resolveRound();
+  }
+}
+
+/********** Apply Upgrade **********/
+function applyUpgrade(card,upgrade){
+  if(!upgrade) return {...card};
+  let c={...card};
+  if(upgrade.type==="H") c.H+=upgrade.value;
+  if(upgrade.type==="S") c.S+=upgrade.value;
+  return c;
+}
+
+/********** Update Stack Display **********/
+function updateStackDisplay(){
+  let stackDiv=document.getElementById("stack");
+  stackDiv.innerHTML="";
+  roundStack.forEach((s,i)=>{
+    let ca=document.createElement("div"); ca.className="card"; ca.innerHTML=`<b>${s.a.name}</b><br>${s.a.el}<br>H:${s.a.H} S:${s.a.S}`;
+    let cb=document.createElement("div"); cb.className="card"; cb.innerHTML=`<b>${s.b.name}</b><br>${s.b.el}<br>H:${s.b.H} S:${s.b.S}`;
+    stackDiv.appendChild(ca); stackDiv.appendChild(cb);
+  });
+}
+
+/********** Resolve Round **********/
+function resolveRound(){
+  let a = applyUpgrade(players[0].choice,players[0].upgradeChoice);
+  let b = applyUpgrade(players[1].choice,players[1].upgradeChoice);
+
+  if(players[0].upgradeChoice) players[0].upgrades=players[0].upgrades.filter(u=>u!==players[0].upgradeChoice);
+  if(players[1].upgradeChoice) players[1].upgrades=players[1].upgrades.filter(u=>u!==players[1].upgradeChoice);
+
+  a.H -= b.S; b.H -= a.S;
+  roundStack.push({a,b});
+  updateStackDisplay();
+
+  let winner=null;
+  let explanation="";
+
+  if(a.H>0 && b.H<=0){ winner=0; explanation="One alive, one dead";}
+  else if(b.H>0 && a.H<=0){ winner=1; explanation="One alive, one dead";}
+  else if(a.H>0 && b.H>0){
+    if(a.H>b.H){ winner=0; explanation="Both alive, Player 1 had more health";}
+    else if(b.H>a.H){ winner=1; explanation="Both alive, Player 2 had more health";}
+  }
+  else{ // both dead, elemental rule
+    if(elementWins[a.el]===b.el){ winner=0; explanation="Both dead… stronger element Player 1";}
+    else if(elementWins[b.el]===a.el){ winner=1; explanation="Both dead… stronger element Player 2";}
+  }
+
+  // give manje to winner
+  if(winner!==null){
+    roundStack.forEach(s=>players[winner].manje.push(s.a,s.b));
+    roundStack=[];
+  }
+
+  // Prepare card summary
+  let aCard = applyUpgrade(players[0].choice,players[0].upgradeChoice);
+  let bCard = applyUpgrade(players[1].choice,players[1].upgradeChoice);
+  let cardSummary = 
+    "Player 1 played: " + players[0].choice.name + (players[0].upgradeChoice ? " + " + players[0].upgradeChoice.name : "") +
+    " (H:" + aCard.H + " S:" + aCard.S + ")<br>" +
+    "Player 2 played: " + players[1].choice.name + (players[1].upgradeChoice ? " + " + players[1].upgradeChoice.name : "") +
+    " (H:" + bCard.H + " S:" + bCard.S + ")";
+
+  document.getElementById("resultText").innerHTML =
+    (winner===null ? "Tie / Stack Continues" : "Player "+(winner+1)+" wins this round") + "<br>" + explanation + "<br>" + cardSummary;
+
+  // Remove used cards
+  players[0].hand = players[0].hand.filter(c=>c!==players[0].choice);
+  players[1].hand = players[1].hand.filter(c=>c!==players[1].choice);
+  players[0].choice=null; players[1].choice=null;
+  players[0].upgradeChoice=null; players[1].upgradeChoice=null;
+
+  document.getElementById("result").classList.remove("hidden");
+  
+}
+
+/********** Next Round or End Game **********/
+function nextRoundOrEnd(){
+  document.getElementById("result").classList.add("hidden");
+  if(players[0].hand.length===0 && players[1].hand.length===0){
+    endGame();
+  } else {
+    showPlayerScreen();
+  }
+}
+
+/********** End Game **********/
+function endGame(){
+  let p1=players[0].manje.length/2; // only normal cards
+  let p2=players[1].manje.length/2;
+  let winnerText = p1>p2 ? "Player 1 wins!" : p2>p1 ? "Player 2 wins!" : "Tie!";
+  document.getElementById("gameOverScreen").classList.remove("hidden");
+  document.getElementById("gameOverScreen").innerHTML = `
+    Game Over<br>
+    ${winnerText}<br>
+    Player 1 Manje: ${p1} cards<br>
+    Player 2 Manje: ${p2} cards
+  `;
+}
+// ...existing code...
+// add these upgrade pools & helper where you initialize game/start functions
+const UPGRADE_POOL_H = [
+  {name:"+50 H", type:"H", value:50},
+  {name:"+100 H", type:"H", value:100},
+  {name:"+150 H", type:"H", value:150},
+  {name:"+200 H", type:"H", value:200},
+  {name:"+250 H", type:"H", value:250}
+];
+const UPGRADE_POOL_S = [
+  {name:"×70 S", type:"S", value:70},
+  {name:"×100 S", type:"S", value:100},
+  {name:"×120 S", type:"S", value:120},
+  {name:"×150 S", type:"S", value:150},
+  {name:"×170 S", type:"S", value:170}
+];
+// ...existing code...
+function resolveStackedRound(){
+  let a = applyUpgrade(players[0].choice, players[0].upgradeChoice)
+  let b = applyUpgrade(players[1].choice, players[1].upgradeChoice)
+
+  // ensure played cards are removed from their owners' hands immediately
+  // (they're lost regardless of who wins the stacked round)
+  players[0].hand = players[0].hand.filter(c => c !== players[0].choice)
+  players[1].hand = players[1].hand.filter(c => c !== players[1].choice)
+
+  if(players[0].upgradeChoice) players[0].upgrades = players[0].upgrades.filter(u=>u!==players[0].upgradeChoice)
+  if(players[1].upgradeChoice) players[1].upgrades = players[1].upgrades.filter(u=>u!==players[1].upgradeChoice)
+
+  a.H -= b.S; b.H -= a.S
+  roundStack.push({a,b}); updateStackDisplay()
+
+  // ...existing winner determination and rest of function...
+  // make sure you do NOT re-add the played cards back into the players' hands anywhere
+}
+// ...existing code...
+function dealUpgradesWithPattern(player){
+  // randomly choose pattern: true => 3 H + 2 S, false => 2 H + 3 S
+  const threeH = Math.random() < 0.5;
+  const hCount = threeH ? 3 : 2;
+  const sCount = 5 - hCount;
+  // sample without replacement from each pool
+  const pick = (pool, n) => pool.slice().sort(()=>Math.random()-0.5).slice(0,n).map(u=>({...u}));
+  player.upgrades = pick(UPGRADE_POOL_H, hCount).concat(pick(UPGRADE_POOL_S, sCount)).sort(()=>Math.random()-0.5);
+}
+
+// ...existing code...
+// call dealUpgradesWithPattern(players[i]) for each player when dealing upgrades
+players.forEach(p => {
+  p.hand = /* ...your existing hand dealing... */
+  dealUpgradesWithPattern(p)   // <-- ensure this runs where you previously set p.upgrades = []
+  p.discard = []
+  p.choice = null; p.upgradeChoice = null; p.ready = false
+});
+// ...existing code...
+// ...existing code...
+function resolveStackedRound(){
+  // apply upgrades (returns clones) and store applied versions
+  const aApplied = applyUpgrade(players[0].choice, players[0].upgradeChoice)
+  const bApplied = applyUpgrade(players[1].choice, players[1].upgradeChoice)
+
+  // remove used upgrades from owners
+  if(players[0].upgradeChoice) players[0].upgrades = players[0].upgrades.filter(u=>u!==players[0].upgradeChoice)
+  if(players[1].upgradeChoice) players[1].upgrades = players[1].upgrades.filter(u=>u!==players[1].upgradeChoice)
+
+  // remove the played cards from each player's hand immediately
+  players[0].hand = players[0].hand.filter(c => c !== players[0].choice)
+  players[1].hand = players[1].hand.filter(c => c !== players[1].choice)
+
+  // combat on the applied clones
+  aApplied.H -= bApplied.S
+  bApplied.H -= aApplied.S
+
+  // push applied results into the stack
+  roundStack.push({ a: aApplied, b: bApplied })
+  updateStackDisplay()
+
+  // determine winner (same rules as before)
+  let winner = null
+  if(aApplied.H>0 && bApplied.H<=0) winner = 0
+  else if(bApplied.H>0 && aApplied.H<=0) winner = 1
+  else if(aApplied.H>0 && bApplied.H>0){
+    if(aApplied.H>bApplied.H) winner = 0
+    else if(bApplied.H>aApplied.H) winner = 1
+  } else { // both dead or tie-case by elements
+    if(elementWins[aApplied.el] === bApplied.el) winner = 0
+    else if(elementWins[bApplied.el] === aApplied.el) winner = 1
+  }
+
+  // tiebreaker if no winner and stack large
+  if(winner === null && roundStack.length >= 4){
+    const aTotal = roundStack.reduce((s,r)=>s + r.a.H, 0)
+    const bTotal = roundStack.reduce((s,r)=>s + r.b.H, 0)
+    if(aTotal > bTotal) winner = 0
+    else if(bTotal > aTotal) winner = 1
+  }
+
+  // If there's a winner, transfer only the opponent's used cards from the stack to winner.manje.
+  if(winner !== null){
+    if(winner === 0){
+      // give player0 all opponent (b) cards from the stack
+      roundStack.forEach(s => players[0].manje.push(s.b))
+    } else {
+      roundStack.forEach(s => players[1].manje.push(s.a))
+    }
+    roundStack = []
+    updateStackDisplay()
+  }
+
+  // show result summary (unchanged UI code)
+  const aCard = aApplied, bCard = bApplied
+  const cardSummary = `Player 1 played: ${players[0].choice.name}${players[0].upgradeChoice? " + "+players[0].upgradeChoice.name : ""} (H:${aCard.H} S:${aCard.S})\n` +
+                      `Player 2 played: ${players[1].choice.name}${players[1].upgradeChoice? " + "+players[1].upgradeChoice.name : ""} (H:${bCard.H} S:${bCard.S})`
+  id('resultText').innerText = (winner===null ? "Tie / Stack Continues" : "Player "+(winner+1)+" wins this round") + "\n" + cardSummary
+
+  // clear players' choices and upgrade choices (played cards already removed)
+  players[0].choice = null; players[1].choice = null
+  players[0].upgradeChoice = null; players[1].upgradeChoice = null
+
+  hide(id('game')); show(id('result'))
+}
+// ...existing code...
+function nextRoundButton(){
+  document.getElementById("result").classList.add("hidden");
+  nextRoundOrEnd();
+}
+
+</script>
+</body>
+</html>
